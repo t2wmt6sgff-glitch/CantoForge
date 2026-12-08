@@ -1,5 +1,18 @@
 # Changelog
 
+## iPadOS MIDI test build
+
+- Refresh CoreMIDI endpoints on setup and hot-plug events. Validate the fields
+  used in specific notifications and recover by enumerating on short payloads.
+- Commit an active input only after CoreMIDI connects. Add an Automatic input
+  preference and reconnect a selected keyboard when its source returns.
+- Request MIDI 1.0 UMP for iPad input, preserve note releases and guard packet
+  reads. Add opt-in logs for source selection, receipt and delivery to notation.
+- Build the unsigned ARM64 device IPA in a single GitHub Actions job with
+  dependency and compiler caches. The test app has a separate bundle identifier.
+  Packaging checks the device platform and emits a SHA-256 checksum.
+- Device acceptance remains pending. See the [MIDI test guide](docs/ios-midi.md).
+
 ## v0.1.0 — 2026-10-18
 
 - Patched Qt's iOS text overlay to invalidate obsolete tap-menu callbacks and

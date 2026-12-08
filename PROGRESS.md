@@ -16,3 +16,11 @@ Se añadió reenumeración por cambio de configuración, validación por extensi
 En iPadOS se solicita MIDI 1.0 encapsulado en UMP. CoreMIDI negocia la conversión para el puerto y el editor conserva su agrupación de acordes. La salida externa sigue usando la preferencia del usuario. La variante de prueba registra la recepción de notas y su entrega a notación.
 
 El workflow fija Xcode 26.6 (SDK 26.5), Qt 6.11.2, HarfBuzz 12.3.0 y ccache 4.14.4. Guarda los kits y los objetos por separado. Su sonda compila el módulo MIDI antes de construir el programa. La IPA de prueba usa `com.jmx.cantoforge.miditest`.
+
+## Comprobaciones y ejecución
+
+- Candidato publicado en `ipad-port` en el commit `92e91e6714`. La revisión original `d934cc2534` sigue en su historial.
+- Pasaron `actionlint`, la comprobación de sintaxis Bash y `git diff --check`. Una sonda C++ local con un adaptador simulado de CoreMIDI y UBSan comprobó avisos cortos y extendidos, filtro por tipo, IDs, estados offline y representación de notas MIDI 1.0/2.0. No ejercita el servicio CoreMIDI de Apple.
+- `aqt` resolvió los tres catálogos 6.11.2 con sus rutas de instalación. Se descargó QtBase y se reprodujo el parche de texto sobre esas fuentes. El commit QtBase coincide con el de la IPA original.
+- GitHub aceptó la compilación [48041822456](https://github.com/t2wmt6sgff-glitch/CantoForge/actions/runs/48041822456) con el modo `ipa`. Sigue a la espera de un runner macOS. El artefacto esperado se llama `CantoForge-MIDI-iPad-arm64` e incluirá `SHA256SUMS`.
+- Tras la compilación, queda comprobar la IPA descargada y realizar la [prueba física](docs/ios-midi.md) con USB, notas/acordes, reconexión, reproducción y coexistencia con la app original.
