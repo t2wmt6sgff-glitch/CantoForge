@@ -7,6 +7,11 @@ on:
         type: choice
         options: [ipa, probe]
         default: ipa
+      runner:
+        description: Standard macOS runner. Both options build an ARM64 device IPA.
+        type: choice
+        options: [macos-26-intel, macos-26]
+        default: macos-26-intel
 
 permissions:
   contents: read
@@ -18,7 +23,7 @@ concurrency:
 jobs:
   device:
     if: github.event.repository.private == false
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 180
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -29,9 +34,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check ARM64 runner and iPhoneOS SDK
+      - name: Check host and iPhoneOS SDK
         run: |
-          test "$(uname -m)" = arm64
+          uname -m
           xcodebuild -version
           test "$(xcrun --sdk iphoneos --show-sdk-version)" = 26.5
           df -h .
@@ -41,7 +46,7 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: build/ios-deps
-          key: ios-deps-arm64-xcode26.6-${{ hashFiles('buildscripts/ios/ci-dependencies.sh') }}
+          key: ios-deps-${{ runner.arch }}-xcode26.6-${{ hashFiles('buildscripts/ios/ci-dependencies.sh') }}
 
       - name: Prepare exact dependency versions
         run: bash buildscripts/ios/ci-dependencies.sh "$GITHUB_WORKSPACE/build/ios-deps"
