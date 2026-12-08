@@ -1,0 +1,104 @@
+name: CantoForge iPadOS MIDI
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Compile a device IPA or configure and compile the MIDI module only
+        type: choice
+        options: [ipa, probe]
+        default: ipa
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cantoforge-ios-device
+  cancel-in-progress: false
+
+jobs:
+  device:
+    if: github.event.repository.private == false
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      CCACHE_DIR: ${{ github.workspace }}/build/ios-ccache
+      MUSE_IOS_BUILD_JOBS: "3"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Check ARM64 runner and iPhoneOS SDK
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          test "$(xcrun --sdk iphoneos --show-sdk-version)" = 26.5
+          df -h .
+
+      - name: Restore dependency kits
+        id: deps
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: build/ios-deps
+          key: ios-deps-arm64-xcode26.6-${{ hashFiles('buildscripts/ios/ci-dependencies.sh') }}
+
+      - name: Prepare exact dependency versions
+        run: bash buildscripts/ios/ci-dependencies.sh "$GITHUB_WORKSPACE/build/ios-deps"
+
+      - name: Save dependency kits before compiling
+        if: steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: build/ios-deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
+      - name: Restore compiler cache
+        id: objects
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ios-objects-${{ steps.deps.outputs.cache-primary-key }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ios-objects-${{ steps.deps.outputs.cache-primary-key }}-${{ github.sha }}-
+            ios-objects-${{ steps.deps.outputs.cache-primary-key }}-
+
+      - name: Configure, probe MIDI compilation, then build
+        env:
+          BUILD_KIND: ${{ inputs.build }}
+          MUSE_IOS_BUNDLE_VERSION: 25.${{ github.run_number }}
+        run: bash buildscripts/ios/ci-build.sh "$GITHUB_WORKSPACE/build/ios-deps" "$BUILD_KIND"
+
+      - name: Publish IPA and checksum
+        if: inputs.build == 'ipa'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: CantoForge-MIDI-iPad-arm64
+          path: |
+            build/ios-device/ipa/CantoForge-iPad-unsigned.ipa
+            build/ios-device/ipa/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Save compiler cache even after a build error
+        if: always() && !cancelled() && steps.objects.outcome == 'success'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.objects.outputs.cache-primary-key }}
+
+      - name: Compiler cache statistics
+        if: always()
+        run: |
+          if [[ -x build/ios-deps/bin/ccache ]]; then
+            build/ios-deps/bin/ccache --show-stats
+          fi
+
+      - name: Preserve build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: CantoForge-build-logs
+          path: build/ios-ci/*.log
+          retention-days: 7

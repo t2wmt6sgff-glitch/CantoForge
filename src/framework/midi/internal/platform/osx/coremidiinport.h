@@ -48,9 +48,6 @@ public:
     async::Channel<tick_t, Event> eventReceived() const override;
 
 private:
-    Ret run();
-    void stop();
-
     void initCore();
 
     struct Core;
@@ -58,8 +55,6 @@ private:
     MidiDeviceID m_deviceID;
     async::Notification m_deviceChanged;
     async::Notification m_availableDevicesChanged;
-
-    bool m_running = false;
 
     async::Channel<tick_t, Event > m_eventReceived;
 };

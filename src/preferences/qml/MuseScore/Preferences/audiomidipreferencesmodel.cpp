@@ -80,7 +80,7 @@ void AudioMidiPreferencesModel::setCurrentAudioApiIndex(int index)
 
 QString AudioMidiPreferencesModel::midiInputDeviceId() const
 {
-    return QString::fromStdString(midiInPort()->deviceID());
+    return QString::fromStdString(midiConfiguration()->midiInputDeviceId());
 }
 
 void AudioMidiPreferencesModel::inputDeviceSelected(const QString& deviceId)
@@ -104,7 +104,7 @@ void AudioMidiPreferencesModel::init()
         emit midiInputDevicesChanged();
     });
 
-    midiInPort()->deviceChanged().onNotify(this, [this]() {
+    midiConfiguration()->midiInputDeviceIdChanged().onNotify(this, [this]() {
         emit midiInputDeviceIdChanged();
     });
 
@@ -178,7 +178,11 @@ QVariantList AudioMidiPreferencesModel::midiInputDevices() const
     std::vector<MidiDevice> devices = midiInPort()->availableDevices();
 
     QVariantList result;
-    result.reserve(devices.size());
+    result.reserve(devices.size() + 1);
+    result << QVariantMap {
+        { "value", QString() },
+        { "text", muse::qtrc("preferences", "Automatic") }
+    };
 
     for (const MidiDevice& device : devices) {
         QVariantMap obj;

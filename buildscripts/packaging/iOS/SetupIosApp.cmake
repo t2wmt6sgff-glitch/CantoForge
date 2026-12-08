@@ -4,6 +4,7 @@ set(MUE_IOS_BUNDLE_IDENTIFIER "com.jmx.cantoforge" CACHE STRING "iPad app bundle
 if(MUE_IOS_BUNDLE_IDENTIFIER STREQUAL "org.musescore.MuseScore.ipad")
     set(MUE_IOS_BUNDLE_IDENTIFIER "com.jmx.cantoforge" CACHE STRING "iPad app bundle identifier" FORCE)
 endif()
+set(MUE_IOS_DISPLAY_NAME "CantoForge" CACHE STRING "iPad app display name")
 set(MUE_IOS_BUNDLE_VERSION "${CMAKE_BUILD_NUMBER}" CACHE STRING "Personal iPad app build revision")
 option(MUE_IOS_INCLUDE_RELEASE_NOTICES "Bundle dependency notices for a public IPA" OFF)
 set(MUE_QT_SOURCE_DIR "" CACHE PATH "Matching Qt Sources component")

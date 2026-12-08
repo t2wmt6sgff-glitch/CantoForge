@@ -20,6 +20,11 @@
 
 muse_create_module(notationscene)
 
+option(MUE_IOS_MIDI_DIAGNOSTICS "Log CoreMIDI input selection and note delivery for an iPad test build" OFF)
+if (OS_IS_IOS AND MUE_IOS_MIDI_DIAGNOSTICS)
+    target_compile_definitions(notationscene PRIVATE MUE_IOS_MIDI_DIAGNOSTICS)
+endif()
+
 target_sources(notationscene PRIVATE
     notationscenemodule.cpp
     notationscenemodule.h

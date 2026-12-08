@@ -25,6 +25,7 @@
 #include <mach/mach_time.h>
 #include <CoreMIDI/CoreMIDI.h>
 
+#include "coremidihelpers.h"
 #include "translation.h"
 #include "midierrors.h"
 #include "defer.h"
@@ -46,7 +47,6 @@ struct muse::midi::CoreMidiOutPort::Core {
     MIDIClientRef client = 0;
     MIDIPortRef outputPort = 0;
     MIDIEndpointRef destinationId = 0;
-    int deviceID = -1;
 };
 
 CoreMidiOutPort::CoreMidiOutPort()
@@ -71,10 +71,12 @@ void CoreMidiOutPort::deinit()
 
     if (m_core->outputPort) {
         MIDIPortDispose(m_core->outputPort);
+        m_core->outputPort = 0;
     }
 
     if (m_core->client) {
         MIDIClientDispose(m_core->client);
+        m_core->client = 0;
     }
 }
 
@@ -88,70 +90,30 @@ void CoreMidiOutPort::initCore()
             return;
         }
 
-        switch (notification->messageID) {
-        case kMIDIMsgObjectAdded:
-        case kMIDIMsgObjectRemoved: {
-            if (notification->messageSize != sizeof(MIDIObjectAddRemoveNotification)) {
-                LOGW() << "Received corrupted MIDIObjectAddRemoveNotification";
-                break;
-            }
-
-            auto addRemoveNotification = (const MIDIObjectAddRemoveNotification*)notification;
-
-            if (addRemoveNotification->childType != kMIDIObjectType_Destination) {
-                break;
-            }
-
-            if (notification->messageID == kMIDIMsgObjectRemoved) {
-                MIDIObjectRef removedObject = addRemoveNotification->child;
-
-                if (self->isConnected() && removedObject == self->m_core->destinationId) {
-                    self->disconnect();
-                }
-            }
-
-            self->availableDevicesChanged().notify();
-        } break;
-
-        case kMIDIMsgPropertyChanged: {
-            if (notification->messageSize != sizeof(MIDIObjectPropertyChangeNotification)) {
-                LOGW() << "Received corrupted MIDIObjectPropertyChangeNotification";
-                break;
-            }
-
-            auto propertyChangeNotification = (const MIDIObjectPropertyChangeNotification*)notification;
-
-            if (propertyChangeNotification->objectType != kMIDIObjectType_Device
-                && propertyChangeNotification->objectType != kMIDIObjectType_Destination) {
-                break;
-            }
-
-            if (CFStringCompare(propertyChangeNotification->propertyName, kMIDIPropertyDisplayName, 0) == kCFCompareEqualTo
-                || CFStringCompare(propertyChangeNotification->propertyName, kMIDIPropertyName, 0) == kCFCompareEqualTo) {
-                self->availableDevicesChanged().notify();
-            }
-        } break;
-
-        // General message that should be ignored because we handle specific ones
-        case kMIDIMsgSetupChanged:
-
-        case kMIDIMsgThruConnectionsChanged:
-        case kMIDIMsgSerialPortOwnerChanged:
-
-        case kMIDIMsgIOError:
-            break;
+        if (!coremidi::shouldRefresh(notification, kMIDIObjectType_Destination)) {
+            return;
         }
+
+        if (self->isConnected()) {
+            MIDIEndpointRef current = 0;
+            if (coremidi::findEndpoint(self->deviceID(), kMIDIObjectType_Destination, current) != noErr
+                || current != self->m_core->destinationId) {
+                self->disconnect();
+                self->m_deviceChanged.notify();
+            }
+        }
+        self->m_availableDevicesChanged.notify();
     };
 
     result = MIDIClientCreate(CFSTR("MuseScore"), onCoreMidiNotificationReceived, this, &m_core->client);
     if (result != noErr) {
-        LOGE() << "failed create midi output client";
+        LOGE() << "CoreMIDI output client creation failed, OSStatus " << result;
         return;
     }
 
     result = MIDIOutputPortCreate(m_core->client, CFSTR("MuseScore output port"), &m_core->outputPort);
     if (result != noErr) {
-        LOGE() << "failed create midi output port";
+        LOGE() << "CoreMIDI output port creation failed, OSStatus " << result;
     }
 }
 
@@ -161,33 +123,10 @@ MidiDeviceList CoreMidiOutPort::availableDevices() const
 
     ret.push_back({ NONE_DEVICE_ID, muse::trc("midi", "No device") });
 
-    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, false);
-    ItemCount destinations = MIDIGetNumberOfDestinations();
-    for (ItemCount destIndex = 0; destIndex <= destinations; destIndex++) {
-        MIDIEndpointRef destRef = MIDIGetDestination(destIndex);
-        if (destRef != 0) {
-            MidiDevice dev;
-
-            SInt32 id = 0;
-            if (MIDIObjectGetIntegerProperty(destRef, kMIDIPropertyUniqueID, &id) != noErr) {
-                LOGE() << "Can't get property kMIDIPropertyUniqueID";
-                continue;
-            }
-
-            CFStringRef stringRef = nullptr;
-            char name[256];
-
-            if (MIDIObjectGetStringProperty(destRef, kMIDIPropertyDisplayName, &stringRef) != noErr) {
-                LOGE() << "Can't get property kMIDIPropertyDisplayName";
-                continue;
-            }
-            CFStringGetCString(stringRef, name, sizeof(name), kCFStringEncodingUTF8);
-            CFRelease(stringRef);
-
-            dev.id = std::to_string(id);
-            dev.name = name;
-
-            ret.push_back(std::move(dev));
+    const ItemCount count = MIDIGetNumberOfDestinations();
+    for (ItemCount index = 0; index < count; ++index) {
+        if (auto device = coremidi::deviceForEndpoint(MIDIGetDestination(index))) {
+            ret.push_back(std::move(*device));
         }
     }
 
@@ -218,21 +157,19 @@ Ret CoreMidiOutPort::connect(const MidiDeviceID& deviceID)
             return make_ret(Err::MidiFailedConnect, "failed create port");
         }
 
-        MIDIObjectRef obj;
-        MIDIObjectType type;
-
-        OSStatus err = MIDIObjectFindByUniqueID(std::stoi(deviceID), &obj, &type);
-        if (err != noErr) {
-            return make_ret(Err::MidiFailedConnect, "failed get destination");
+        MIDIEndpointRef destination = 0;
+        const OSStatus result = coremidi::findEndpoint(deviceID, kMIDIObjectType_Destination, destination);
+        if (result != noErr) {
+            return make_ret(Err::MidiFailedConnect, "CoreMIDI destination lookup OSStatus " + std::to_string(result));
         }
-
-        m_core->deviceID = std::stoi(deviceID);
-        m_core->destinationId = (MIDIEndpointRef)obj;
+        m_core->destinationId = destination;
     }
 
     m_deviceID = deviceID;
 
-    LOGD() << "Connected to " << m_deviceID;
+    if (isConnected()) {
+        LOGI() << "CoreMIDI output selected, destination ID " << m_deviceID;
+    }
 
     return Ret(true);
 }
@@ -241,10 +178,6 @@ void CoreMidiOutPort::disconnect()
 {
     if (!isConnected()) {
         return;
-    }
-
-    if (m_core->destinationId != 0) {
-        m_core->destinationId = 0;
     }
 
     LOGD() << "Disconnected from " << m_deviceID;
@@ -270,7 +203,7 @@ async::Notification CoreMidiOutPort::deviceChanged() const
 
 bool CoreMidiOutPort::supportsMIDI20Output() const
 {
-    if (__builtin_available(macOS 11.0, *)) {
+    if (__builtin_available(macOS 11.0, iOS 14.0, *)) {
         return true;
     }
 
@@ -290,7 +223,7 @@ Ret CoreMidiOutPort::sendEvent(const Event& e)
     //       But we only maintain 2 code paths and may drop configuration()->useMIDI20Output() and MIDIPacketList later.
 
     if (supportsMIDI20Output() && configuration()->useMIDI20Output()) {
-        if (__builtin_available(macOS 11.0, *)) {
+        if (__builtin_available(macOS 11.0, iOS 14.0, *)) {
             MIDIProtocolID protocolId = kMIDIProtocol_2_0;
 
             ByteCount wordCount = e.midi20WordCount();
